@@ -85,12 +85,21 @@ function setMode(pool, user, mode) {
   });
 }
 
-async function requireOperator(db, user, barcode) {
+async function lockWorkshopMode(db) {
   const [[control]] = await db.query('SELECT mode FROM workshop_control WHERE id=1 FOR SHARE');
   if (!control || !MODES.includes(control.mode)) throw invalid('El control del Taller requiere configuración.',503);
-  if (user.role !== 'administrador' && control.mode !== 'AUTOSERVICIO') {
+  return control.mode;
+}
+
+function requireSelfService(mode) {
+  if (mode !== 'AUTOSERVICIO') {
     throw invalid('Autoservicio cerrado. El administrador registra las entregas y devoluciones.',403);
   }
+}
+
+async function requireOperator(db, user, barcode) {
+  const mode=await lockWorkshopMode(db);
+  if(user.role!=='administrador')requireSelfService(mode);
   const code = typeof barcode === 'string' ? barcode.trim() : '';
   if (user.role !== 'administrador' && (!code || code.length > 70)) {
     throw invalid('Escanea tu credencial antes de escanear la herramienta.',403);
@@ -100,7 +109,10 @@ async function requireOperator(db, user, barcode) {
   if (user.role !== 'administrador' && !account.credential_matches) {
     throw invalid('La credencial no corresponde a la sesión. Cambia de usuario para continuar.',403);
   }
-  return control.mode;
+  return mode;
 }
 
-module.exports = { audit,transaction,idleSeconds,startSession,endSession,sessionUser,getMode,setMode,requireOperator };
+async function requireKioskMode(db) {
+  requireSelfService(await lockWorkshopMode(db));
+}
+module.exports = { audit,transaction,idleSeconds,startSession,endSession,sessionUser,getMode,setMode,requireOperator,requireKioskMode };

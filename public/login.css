@@ -1,4 +1,5 @@
 .login-panel{max-width:520px}
+.screen-link{display:block;text-align:center;margin-top:1rem;padding:.7rem;border:1px solid var(--teal);border-radius:.5rem;color:var(--teal);font-weight:600}
 .login-panel h1{margin-top:24px}
 .login-methods{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:22px 0 18px}
 .login-method{width:100%;padding:10px 7px;font-size:13px;line-height:1.3}

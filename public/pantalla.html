@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#123043">
+  <title>Solo pantalla | Inventario del taller</title>
+  <link rel="stylesheet" href="/pantalla.css">
+  <script src="/pantalla.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <strong>Inventario del taller</strong>
+    <a href="/">Ir al inicio de sesión</a>
+  </header>
+
+  <main>
+    <p id="screen-status" class="status" role="status">Conectando con el inventario…</p>
+
+    <section id="idle-view" class="idle-view" aria-label="Reloj y préstamos abiertos">
+      <div class="clock-panel">
+        <p id="clock-date"></p>
+        <time id="clock-time">--:--</time>
+        <button id="wake-screen" type="button">Toca para usar la pantalla</button>
+      </div>
+      <div class="loan-panel">
+        <h1>Préstamos abiertos <span id="loan-total"></span></h1>
+        <div id="loan-scroll" class="loan-scroll" tabindex="0" aria-label="Lista de herramientas prestadas">
+          <ul id="idle-loans"><li>Consultando préstamos…</li></ul>
+        </div>
+      </div>
+    </section>
+
+    <section id="active-view" hidden>
+      <nav class="actions" aria-label="Operaciones del taller">
+        <button type="button" data-view="lend">Prestar</button>
+        <button type="button" data-view="return">Devolver</button>
+        <button type="button" data-view="inventory">Inventario</button>
+      </nav>
+      <p id="feedback" class="feedback" role="status" hidden></p>
+      <section id="work-panel" class="work-panel" hidden>
+        <h1 id="work-title"></h1>
+        <div class="filters">
+          <div id="worker-fields" hidden>
+            <label for="worker-search">Buscar tu nombre</label>
+            <input id="worker-search" type="search" autocomplete="off">
+            <label for="worker-list">Tu nombre</label>
+            <select id="worker-list"><option value="">Selecciona tu nombre</option></select>
+          </div>
+          <div>
+            <label for="screen-search" id="screen-search-label">Buscar por nombre o código</label>
+            <input id="screen-search" type="search" autocomplete="off">
+          </div>
+        </div>
+        <div id="results" class="results" aria-label="Resultados"></div>
+        <button id="more-results" type="button" hidden>Ver más</button>
+        <div id="operation" class="operation" hidden>
+          <span id="selected-item"></span>
+          <button id="confirm-action" type="button" disabled></button>
+        </div>
+      </section>
+    </section>
+  </main>
+</body>
+</html>

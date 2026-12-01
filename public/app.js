@@ -541,6 +541,16 @@ function stopCamera(){
   $('camera-modal').hidden=true;
 }
 $('camera-close').onclick=stopCamera;$('camera-product').onclick=()=>camera('scan-product');$('camera-asset').onclick=()=>camera('asset-search');$('login-camera').onclick=()=>camera('login-scan-code');$('logout').onclick=()=>logout();
+$('pair-kiosk').onclick=async()=>{
+  const button=$('pair-kiosk');
+  button.disabled=true;
+  try{
+    await post('/admin/kiosk',{});
+    logout();
+    location.replace('/pantalla.html');
+  }catch(error){notice(error.message);}
+  finally{button.disabled=false;}
+};
 document.querySelectorAll('[data-login-method]').forEach(button=>button.onclick=()=>setLoginMethod(button.dataset.loginMethod));
 $('login-scan-code').oninput=()=>{identifiedScanCode='';loginIdentifySequence++;clearTimeout(loginCodeTimer);const code=$('login-scan-code').value.trim();if(!code){$('login-identify-message').textContent='El escaneo identifica tu usuario, pero no inicia sesión.';$('login-identify-message').className='login-feedback';return}$('login-identify-message').textContent='';loginCodeTimer=setTimeout(()=>identifyLoginCode(code),350)};
 $('login-scan-code').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();clearTimeout(loginCodeTimer);identifyLoginCode($('login-scan-code').value)}};

@@ -30,11 +30,17 @@ test('Taller HTTP workflow requires a physical count and records only verified t
       if (sql.startsWith('UPDATE app_sessions SET last_seen')) return [{affectedRows:1}];
       if (sql.startsWith('UPDATE app_sessions SET ended_at')) {sessions.get(args[0]).ended_at=new Date();return [{affectedRows:1}];}
       if (sql.includes('FROM workshop_control'))return [[{mode}]];
+      if (sql.includes("role='administrador' AND active=1"))return [users.get(args[0])?.role==='administrador'?[account]:[]];
+      if (sql.includes("active=1 AND role IN ('colaborador','encargado') FOR SHARE"))return [args[0]===worker.id&&worker.active?[worker]:[]];
+      if (sql.includes('SELECT l.id,t.id asset_id'))return [loans.filter(loan=>!loan.returned_at)];
       if (sql.startsWith('UPDATE workshop_control')) {mode=args[0];return [{affectedRows:1}];}
       if (sql.includes('WHERE id=? AND employee_barcode=?')) return [args[0]===4&&args[1]==='EMP-4' ? [account] : []];
       if (sql.includes('SELECT id,full_name,password_hash,role,active')) return [[users.get(Number(args[0]))]];
       if (sql.includes('credential_matches FROM users')) return [[{...users.get(args[1]),credential_matches:args[0]===`EMP-${args[1]}`}]];
       if (sql.includes('SELECT role,active FROM users')) return [[account]];
+      if (sql.includes("SELECT id FROM users WHERE id=? AND role='administrador'"))return [args[0]===account.id&&account.active?[account]:[]];
+      if (sql.includes("role IN ('colaborador','encargado') FOR SHARE"))return [args[0]===worker.id&&worker.active?[worker]:[]];
+      if (sql.includes('SELECT l.id,t.id asset_id'))return [loans.filter(loan=>!loan.returned_at)];
       if (sql.startsWith('SELECT p.module_id')) return [[product]];
       if (sql.startsWith('SELECT COUNT(*) total FROM tool_assets')) return [[{ total:assets.length }]];
       if (sql.startsWith('SELECT id FROM products WHERE barcode')) return [[]];
@@ -61,6 +67,7 @@ test('Taller HTTP workflow requires a physical count and records only verified t
       } else if (sql.startsWith('UPDATE loans SET returned_at')) {
         loans.find(loan=>loan.id===args[2]).returned_at=new Date();
         loans.find(loan=>loan.id===args[2]).condition=args[1];
+        loans.find(loan=>loan.id===args[2]).received_by=args[0];
       } else if (sql.startsWith('UPDATE tool_assets SET asset_status')) {
         assets[0].asset_status=sql.includes("'prestada'")?'prestada':args[0];
       } else if (sql.startsWith('INSERT INTO audit_logs')) {
@@ -156,6 +163,8 @@ test('Taller HTTP workflow requires a physical count and records only verified t
     await call('/admin/tools',individual,403);
     await call('/admin/adjust',adjust,403);
     await call('/admin/entry-alerts',undefined,403,'GET');
+    await call('/admin/kiosk',{},403);
+    await call('/kiosk/state',undefined,401,'GET');
     token=adminToken;
     await call('/admin/workshop/mode',{mode:'AUTOSERVICIO'},200,'PATCH');
     token=workerToken;
@@ -167,6 +176,33 @@ test('Taller HTTP workflow requires a physical count and records only verified t
     await call('/loans/return-by-code',{area:'taller',asset_barcode:'TALLER-IND-001',employee_barcode:'EMP-5'},200);
     assert.ok(loans.find(row=>row.id===borrowed.id).returned_at);
     token=adminToken;
+    await call('/admin/workshop/mode',{mode:'ADMIN_PRESENTE'},200,'PATCH');
+    const paired=await fetch(root+'/admin/kiosk',{method:'POST',headers:{Authorization:'Bearer '+adminToken}});
+    assert.equal(paired.status,200);
+    const cookie=paired.headers.get('set-cookie');
+    assert.match(cookie,/HttpOnly/i);
+    assert.match(cookie,/Path=\/api\/kiosk/i);
+    const key=cookie.split(';')[0];
+    async function screen(endpoint,expected,data){
+      const response=await fetch(root+endpoint,{method:data?'POST':'GET',headers:{Cookie:key,'Content-Type':'application/json'},body:data?JSON.stringify(data):undefined});
+      const result=await response.json();
+      assert.equal(response.status,expected,JSON.stringify(result));
+      return result;
+    }
+    assert.equal((await screen('/kiosk/state',200)).mode,'ADMIN_PRESENTE');
+    const screenLoan={borrower_id:5,asset_id:1,request_id:randomUUID()};
+    await screen('/kiosk/loans',403,screenLoan);
+    await screen('/session',401);
+    await call('/admin/workshop/mode',{mode:'AUTOSERVICIO'},200,'PATCH');
+    await screen('/kiosk/loans',400,{...screenLoan,borrower_id:4});
+    const selected=await screen('/kiosk/loans',200,screenLoan);
+    const ticket=loans.find(row=>row.id===selected.id);
+    assert.equal(ticket.borrower_id,5);
+    assert.equal(ticket.loaned_by,5);
+    assert.ok((await screen('/kiosk/state',200)).loans.some(item=>item.id===ticket.id));
+    await screen('/kiosk/loans/'+ticket.id+'/return',200,{});
+    assert.equal(ticket.received_by,null);
+    assert.ok(!(await screen('/kiosk/state',200)).loans.some(item=>item.id===ticket.id));
     await call('/admin/workshop/mode',{mode:'ADMIN_PRESENTE'},200,'PATCH');
     token=workerToken;
     await call('/loans',{...selfLoan,request_id:randomUUID()},403);
