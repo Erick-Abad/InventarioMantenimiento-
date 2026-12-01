@@ -25,7 +25,7 @@ async function kioskOperator(pool, req) {
   if(!Number.isSafeInteger(claims?.adminId)||claims.adminId<1||typeof claims.jti!=='string')throw invalid('Activa Solo pantalla desde una cuenta de administrador.',401);
   const [[admin]]=await pool.query("SELECT id FROM users WHERE id=? AND role='administrador' AND active=1",[claims.adminId]);
   if(!admin)throw invalid('Activa Solo pantalla desde una cuenta de administrador.',401);
-  return { id:claims.jti };
+  return { id:claims.jti, adminId:admin.id };
 }
 
 async function kioskState(pool) {

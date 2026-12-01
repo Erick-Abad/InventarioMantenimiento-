@@ -24,7 +24,7 @@ test('Solo pantalla actualiza los préstamos, presta por nombre, devuelve y vuel
   const state={mode:'AUTOSERVICIO',loans:[]};
   const available={id:4,name:'Nivel láser',barcode:'UN-CTH000001-01',module:'Taller'};
   const personnel={id:7,name:'Ana Pérez'};
-  function lent(id,tool){return {id,asset_id:tool.id,name:tool.name,borrower:personnel.name,barcode:tool.barcode,module:tool.module,loaned_at:new Date().toISOString()};}
+  function lent(id,tool,borrower=personnel.name){return {id,asset_id:tool.id,name:tool.name,borrower,barcode:tool.barcode,module:tool.module,loaned_at:new Date().toISOString()};}
   const sandbox={
     document:{getElementById:$,querySelectorAll:()=>buttons,querySelector:()=>buttons[0],addEventListener(){},createElement:()=>new Element(),hidden:false},
     Date:class extends Date{static now(){return now;}},
@@ -35,7 +35,7 @@ test('Solo pantalla actualiza los préstamos, presta por nombre, devuelve y vuel
       if(url.endsWith('/catalog'))output={tools:[available],workers:[personnel],products:[{...available,stock:1,availability:'Disponible'}]};
       if(options.body){
         posted.push({url,body:JSON.parse(options.body)});
-        if(url.endsWith('/loans'))state.loans.push(lent(11,available));
+        if(url.endsWith('/loans'))state.loans.push(lent(11,available,posted.at(-1).body.guest_name));
         else state.loans=state.loans.filter(loan=>loan.id!==11);
         output={ok:true};
       }
@@ -73,6 +73,31 @@ test('Solo pantalla actualiza los préstamos, presta por nombre, devuelve y vuel
   assert.equal(posted[1].url,'/api/kiosk/loans/11/return');
   assert.equal($('idle-loans').children.length,1);
 
+  buttons[0].onclick();
+  await settle();
+  $('worker-search').value='Nombre sin coincidencias';
+  $('worker-search').oninput();
+  assert.ok($('worker-list').children.some(option=>option.value==='guest'));
+  $('worker-list').value='guest';
+  $('worker-list').onchange();
+  assert.equal($('guest-fields').hidden,false);
+  $('results').children[0].onclick();
+  assert.equal($('confirm-action').disabled,true);
+  $('guest-name').value='  Persona sin cuenta  ';
+  $('guest-name').oninput();
+  assert.equal($('confirm-action').disabled,false);
+  await $('confirm-action').onclick();
+  assert.equal(posted[2].body.guest_name,'Persona sin cuenta');
+  assert.equal(posted[2].body.borrower_id,undefined);
+  assert.match($('idle-loans').children.at(-1).children[1].textContent,/Persona sin cuenta/);
+  assert.equal($('guest-name').value,'');
+  buttons[1].onclick();
+  $('screen-search').value='Persona sin cuenta';
+  $('screen-search').oninput();
+  $('results').children[0].onclick();
+  await $('confirm-action').onclick();
+  assert.equal(posted[3].url,'/api/kiosk/loans/11/return');
+
   state.mode='ADMIN_PRESENTE';
   await timers.get(30_000)();
   assert.equal(buttons[0].disabled,false);
@@ -104,5 +129,5 @@ test('Solo pantalla actualiza los préstamos, presta por nombre, devuelve y vuel
     assert.equal($('active-view').hidden,true);
     assert.equal($('screen-search').value,'');
   }
-  assert.equal(posted.length,2);
+  assert.equal(posted.length,4);
 });

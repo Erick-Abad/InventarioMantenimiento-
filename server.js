@@ -371,7 +371,7 @@ async function createLoan(req,res){
  const requestId=String(req.body.request_id||'');
  const due=req.body.due_at==null||req.body.due_at===''?null:new Date(req.body.due_at);
  const guestRequested=req.body.guest_name!=null;
- if(guestRequested&&(req.kiosk||req.user.role!=='administrador'))throw invalid('Solo el administrador puede registrar un préstamo puntual.',403);
+ if(guestRequested&&!req.kiosk&&req.user.role!=='administrador')throw invalid('Solo el administrador puede registrar un préstamo puntual.',403);
  const guestName=guestRequested?optionalText(req.body.guest_name,160,'Nombre del prestatario'):null;
  if(guestRequested&&(!guestName||req.body.borrower_id!=null))throw invalid('Escribe el nombre del prestatario puntual o elige un usuario de la lista.');
 
@@ -380,10 +380,13 @@ async function createLoan(req,res){
   let worker=req.user;
   if(req.kiosk){
    await requireKioskMode(c);
-   const id=integer(req.body.borrower_id);
-   const [[recipient]]=await c.query("SELECT id FROM users WHERE id=? AND active=1 AND role IN ('colaborador','encargado') FOR SHARE",[id]);
-   if(!recipient)throw invalid('Selecciona un colaborador activo.');
-   worker=recipient;
+   if(guestName)worker={id:req.kiosk.adminId};
+   else{
+    const id=integer(req.body.borrower_id);
+    const [[recipient]]=await c.query("SELECT id FROM users WHERE id=? AND active=1 AND role IN ('colaborador','encargado') FOR SHARE",[id]);
+    if(!recipient)throw invalid('Selecciona un colaborador activo.');
+    worker=recipient;
+   }
   }else await requireOperator(c,worker,req.body.employee_barcode);
   const [[tool]]=await c.query(`SELECT ta.id,ta.asset_status,p.module_id,p.active,p.kind,i.stock_units,i.last_counted_at,(wps.product_id IS NOT NULL) provisional_stock
    FROM tool_assets ta JOIN products p ON p.id=ta.product_id LEFT JOIN inventory i ON i.product_id=p.id
@@ -415,9 +418,10 @@ async function createLoan(req,res){
 }
 app.post('/api/loans',auth,safe(createLoan));
 app.post('/api/kiosk/loans',kioskLimit,safe(async(req,res)=>{
- const {asset_id,borrower_id,request_id}=req.body||{};
- if(!integer(asset_id)||!integer(borrower_id))throw invalid('Selecciona un colaborador y una herramienta.');
- req.body={asset_id,borrower_id,request_id,area:'taller'};
+ const {asset_id,borrower_id,guest_name,request_id}=req.body||{};
+ if(!integer(asset_id))throw invalid('Selecciona una herramienta.');
+ if(guest_name==null&&!integer(borrower_id))throw invalid('Selecciona un colaborador o escribe su nombre.');
+ req.body={asset_id,borrower_id,guest_name,request_id,area:'taller'};
  return createLoan(req,res);
 }));
 async function returnLoan(req,res){

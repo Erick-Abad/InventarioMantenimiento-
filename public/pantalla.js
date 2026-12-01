@@ -106,6 +106,7 @@ function touch(){lastInteraction=Date.now();}
 function changeView(next){
   view=next;selectedId=null;limit=batchSize;
   $('screen-search').value='';$('worker-search').value='';$('worker-list').value='';
+  $('guest-name').value='';
   $('feedback').hidden=true;
   $('idle-view').hidden=next!=='idle';
   $('active-view').hidden=next==='idle';
@@ -136,8 +137,8 @@ function normalize(value){
 function renderWorkers(){
   const select=$('worker-list'),previous=select.value,term=normalize($('worker-search').value);
   const found=(catalog?.workers||[]).filter(worker=>normalize(worker.name).includes(term));
-  select.replaceChildren(new Option('Selecciona tu nombre',''),...found.map(worker=>new Option(worker.name,worker.id)));
-  if(found.some(worker=>String(worker.id)===previous))select.value=previous;
+  select.replaceChildren(new Option('Selecciona tu nombre',''),...found.map(worker=>new Option(worker.name,worker.id)),new Option('Otro (escribir nombre)','guest'));
+  if(previous==='guest'||found.some(worker=>String(worker.id)===previous))select.value=previous;
   else if(term&&found.length===1)select.value=found[0].id;
   renderControls();
 }
@@ -196,12 +197,15 @@ function renderControls(){
     button.disabled=busy||!paired;
   });
   $('back-to-clock').disabled=busy;
+  const worker=$('worker-list'),guestName=$('guest-name');
+  $('guest-fields').hidden=view!=='lend'||worker.value!=='guest';
+  const hasBorrower=worker.value==='guest'?Boolean(guestName.value.trim()):Boolean(worker.value);
   const row=selectedId===null?null:resultRows().find(item=>item.id===selectedId);
   const action=$('confirm-action');
   $('operation').hidden=!row;
   $('selected-item').textContent=row?[row.name,view==='return'?row.borrower:row.barcode].filter(Boolean).join(' · '):'';
   action.textContent=view==='return'?'Confirmar devolución':'Confirmar préstamo';
-  action.disabled=busy||!available||!row||(view==='lend'&&!$('worker-list').value);
+  action.disabled=busy||!available||!row||(view==='lend'&&!hasBorrower);
 }
 
 $('confirm-action').onclick=async()=>{
@@ -210,7 +214,11 @@ $('confirm-action').onclick=async()=>{
   busy=true;renderControls();
   try{
     if(returning)await request(`/loans/${item}/return`,{});
-    else await request('/loans',{asset_id:item,borrower_id:Number($('worker-list').value),request_id:crypto.randomUUID()});
+    else{
+      const worker=$('worker-list').value;
+      const borrower=worker==='guest'?{guest_name:$('guest-name').value.trim()}:{borrower_id:Number(worker)};
+      await request('/loans',{asset_id:item,...borrower,request_id:crypto.randomUUID()});
+    }
     changeView('home');
     message(returning?'Devolución registrada.':'Préstamo registrado.');
     await refreshState();
@@ -227,7 +235,11 @@ $('back-to-clock').onclick=()=>{
 $('idle-view').addEventListener('click',event=>{if(event.target!==$('wake-screen'))$('wake-screen').click();});
 document.querySelectorAll('[data-view]').forEach(button=>button.onclick=()=>changeView(button.dataset.view));
 $('worker-search').oninput=renderWorkers;
-$('worker-list').onchange=renderControls;
+$('worker-list').onchange=()=>{
+  renderControls();
+  if($('worker-list').value==='guest')$('guest-name').focus();
+};
+$('guest-name').oninput=renderControls;
 $('screen-search').oninput=()=>{selectedId=null;limit=batchSize;renderResults();};
 $('more-results').onclick=()=>{limit+=batchSize;renderResults();};
 for(const event of ['pointerdown','keydown','input','focusin'])document.addEventListener(event,touch,{passive:true});

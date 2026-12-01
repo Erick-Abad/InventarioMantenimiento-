@@ -191,7 +191,9 @@ test('Taller HTTP workflow requires a physical count and records only verified t
     }
     assert.equal((await screen('/kiosk/state',200)).mode,'ADMIN_PRESENTE');
     const screenLoan={borrower_id:5,asset_id:1,request_id:randomUUID()};
+    const guestScreenLoan={asset_id:1,guest_name:'  Persona sin cuenta  ',request_id:randomUUID()};
     await screen('/kiosk/loans',403,screenLoan);
+    await screen('/kiosk/loans',403,guestScreenLoan);
     await screen('/session',401);
     await call('/admin/workshop/mode',{mode:'AUTOSERVICIO'},200,'PATCH');
     await screen('/kiosk/loans',400,{...screenLoan,borrower_id:4});
@@ -206,6 +208,15 @@ test('Taller HTTP workflow requires a physical count and records only verified t
     await screen('/kiosk/loans/'+ticket.id+'/return',200,{});
     assert.equal(ticket.received_by,null);
     assert.ok(!(await screen('/kiosk/state',200)).loans.some(item=>item.id===ticket.id));
+    await screen('/kiosk/loans',400,{...guestScreenLoan,guest_name:'   '});
+    await screen('/kiosk/loans',400,{...guestScreenLoan,borrower_id:5});
+    const guestSelected=await screen('/kiosk/loans',200,guestScreenLoan);
+    const guestTicket=loans.find(row=>row.id===guestSelected.id);
+    assert.equal(guestTicket.guest_name,'Persona sin cuenta');
+    assert.equal(guestTicket.borrower_id,null);
+    assert.equal(guestTicket.loaned_by,4);
+    assert.ok(audit.at(-1).details.station_id);
+    await screen('/kiosk/loans/'+guestTicket.id+'/return',200,{});
     await call('/admin/workshop/mode',{mode:'ADMIN_PRESENTE'},200,'PATCH');
     token=workerToken;
     await call('/loans',{...selfLoan,request_id:randomUUID()},403);
