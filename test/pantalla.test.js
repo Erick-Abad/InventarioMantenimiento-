@@ -24,7 +24,7 @@ test('Solo pantalla actualiza los préstamos, presta por nombre, devuelve y vuel
   const state={mode:'AUTOSERVICIO',loans:[]};
   const available={id:4,name:'Nivel láser',barcode:'UN-CTH000001-01',module:'Taller'};
   const personnel={id:7,name:'Ana Pérez'};
-  function lent(id,tool){return {id,asset_id:tool.id,name:tool.name,barcode:tool.barcode,module:tool.module,loaned_at:new Date().toISOString()};}
+  function lent(id,tool){return {id,asset_id:tool.id,name:tool.name,borrower:personnel.name,barcode:tool.barcode,module:tool.module,loaned_at:new Date().toISOString()};}
   const sandbox={
     document:{getElementById:$,querySelectorAll:()=>buttons,querySelector:()=>buttons[0],addEventListener(){},createElement:()=>new Element(),hidden:false},
     Date:class extends Date{static now(){return now;}},
@@ -50,7 +50,11 @@ test('Solo pantalla actualiza los préstamos, presta por nombre, devuelve y vuel
   state.loans.push(lent(10,{id:3,name:'Llave mixta',barcode:'LL-1',module:'Taller'}));
   await timers.get(30_000)();
   assert.equal($('idle-loans').children[0].children[0].textContent,'Llave mixta');
+  assert.match($('idle-loans').children[0].children[1].textContent,/Ana Pérez/);
+  assert.doesNotMatch($('idle-loans').children[0].children[1].textContent,/LL-1/);
   $('wake-screen').onclick();
+  assert.equal($('work-title').textContent,'Herramientas por devolver');
+  assert.equal($('results').children[0].children[2].textContent,'Devolver');
   buttons[0].onclick();
   await settle();
   $('worker-search').value='Ana Perez';
@@ -71,11 +75,34 @@ test('Solo pantalla actualiza los préstamos, presta por nombre, devuelve y vuel
 
   state.mode='ADMIN_PRESENTE';
   await timers.get(30_000)();
-  assert.equal(buttons[0].disabled,true);
-  assert.equal(buttons[1].disabled,true);
+  assert.equal(buttons[0].disabled,false);
+  assert.equal(buttons[1].disabled,false);
   assert.equal(buttons[2].disabled,false);
+  buttons[1].onclick();
+  $('screen-search').value='ana perez';
+  $('screen-search').oninput();
+  assert.equal($('results').children[0].children[0].textContent,'Llave mixta');
+  $('results').children[0].onclick();
+  assert.equal($('confirm-action').disabled,true);
+  buttons[0].onclick();
+  assert.equal($('worker-fields').hidden,false);
+  assert.equal($('results').children[0].children[0].textContent,'Nivel láser');
+  $('worker-search').value='Ana';
+  $('worker-search').oninput();
+  $('results').children[0].onclick();
+  assert.equal($('confirm-action').disabled,true);
   now+=61_000;
   timers.get(1000)();
   assert.equal($('idle-view').hidden,false);
   assert.equal($('active-view').hidden,true);
+  for(const button of buttons){
+    $('wake-screen').onclick();
+    button.onclick();
+    assert.equal($('work-panel').hidden,false);
+    $('back-to-clock').onclick();
+    assert.equal($('idle-view').hidden,false);
+    assert.equal($('active-view').hidden,true);
+    assert.equal($('screen-search').value,'');
+  }
+  assert.equal(posted.length,2);
 });

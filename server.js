@@ -417,7 +417,7 @@ app.post('/api/loans',auth,safe(createLoan));
 app.post('/api/kiosk/loans',kioskLimit,safe(async(req,res)=>{
  const {asset_id,borrower_id,request_id}=req.body||{};
  if(!integer(asset_id)||!integer(borrower_id))throw invalid('Selecciona un colaborador y una herramienta.');
- req.body={asset_id,borrower_id,request_id};
+ req.body={asset_id,borrower_id,request_id,area:'taller'};
  return createLoan(req,res);
 }));
 async function returnLoan(req,res){

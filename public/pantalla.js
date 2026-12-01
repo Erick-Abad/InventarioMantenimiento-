@@ -56,7 +56,7 @@ function renderIdleLoans(){
   }
   list.replaceChildren(...loans.map(loan=>{
     const row=document.createElement('li');
-    fillRow(row,loan.name,[loan.barcode,loan.module,clock.format(new Date(loan.loaned_at))].join(' · '));
+    fillRow(row,loan.name,[loan.borrower,loan.module,clock.format(new Date(loan.loaned_at))].filter(Boolean).join(' · '));
     return row;
   }));
 }
@@ -76,7 +76,7 @@ async function refreshState(){
       if(view==='lend'||view==='inventory')loadCatalog();
       else if(view==='return')renderResults();
     }
-    $('screen-status').textContent=state.mode==='AUTOSERVICIO'?'Autoservicio abierto':'Autoservicio cerrado · Inventario disponible';
+    $('screen-status').textContent=state.mode==='AUTOSERVICIO'?'Autoservicio abierto':'Autoservicio cerrado · Puedes consultar las listas. Administración debe abrirlo para confirmar préstamos o devoluciones.';
   }catch(error){
     statusMode=null;
     if(error.status===401){
@@ -112,7 +112,8 @@ function changeView(next){
   $('work-panel').hidden=['idle','home'].includes(next);
   $('worker-fields').hidden=next!=='lend';
   document.querySelectorAll('[data-view]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.view===next)));
-  $('work-title').textContent={lend:'Prestar herramienta',return:'Devolver herramienta',inventory:'Consultar inventario'}[next]||'';
+  $('work-title').textContent={lend:'Herramientas disponibles del Taller',return:'Herramientas por devolver',inventory:'Consultar inventario'}[next]||'';
+  $('screen-search-label').textContent=next==='return'?'Buscar herramienta, prestatario o código':'Buscar por nombre o código';
   renderWorkers();renderResults();
   touch();
   if(next==='lend'||next==='inventory')loadCatalog();
@@ -159,24 +160,29 @@ function fillRow(row,name,detail){
 
 function renderResults(){
   const search=normalize($('screen-search').value);
-  const filtered=resultRows().filter(row=>[row.name,row.barcode,row.product_barcode,row.location,row.module].some(text=>normalize(text).includes(search)));
+  const filtered=resultRows().filter(row=>[row.name,row.borrower,row.barcode,row.product_barcode,row.location,row.module].some(text=>normalize(text).includes(search)));
   if(!filtered.some(row=>row.id===selectedId))selectedId=null;
   const elements=filtered.slice(0,limit).map(row=>{
     const entry=document.createElement(view==='inventory'?'article':'button');entry.className='result';
-    const labels=[row.barcode,row.location||row.module];
+    const labels=[view==='return'?row.borrower:row.barcode,row.location||row.module];
     if(view==='inventory')labels.push(row.stock===null?'Sin conteo':`${row.stock}${row.provisional?' provisional':''}`,row.availability);
     fillRow(entry,row.name,labels.filter(Boolean).join(' · '));
     if(view!=='inventory'){
       entry.type='button';
       entry.disabled=busy;
       entry.setAttribute('aria-pressed',String(selectedId===row.id));
+      if(view==='return'){
+        const action=document.createElement('span');
+        action.className='return-action';action.textContent='Devolver';
+        entry.append(action);
+      }
       entry.onclick=()=>{selectedId=row.id;renderResults();$('confirm-action').focus();};
     }
     return entry;
   });
   if(!elements.length){
     const empty=document.createElement('p');
-    empty.textContent=paired&&!catalog&&view!=='return'?'Cargando inventario…':'No hay resultados.';
+    empty.textContent=paired&&!catalog&&view!=='return'?'Cargando inventario…':view==='return'&&!loans.length?'No hay préstamos abiertos.':'No hay resultados.';
     elements.push(empty);
   }
   $('results').replaceChildren(...elements);
@@ -187,12 +193,13 @@ function renderResults(){
 function renderControls(){
   const available=paired&&statusMode==='AUTOSERVICIO';
   document.querySelectorAll('[data-view]').forEach(button=>{
-    button.disabled=busy||!paired||(button.dataset.view!=='inventory'&&!available);
+    button.disabled=busy||!paired;
   });
+  $('back-to-clock').disabled=busy;
   const row=selectedId===null?null:resultRows().find(item=>item.id===selectedId);
   const action=$('confirm-action');
   $('operation').hidden=!row;
-  $('selected-item').textContent=row?`${row.name} · ${row.barcode}`:'';
+  $('selected-item').textContent=row?[row.name,view==='return'?row.borrower:row.barcode].filter(Boolean).join(' · '):'';
   action.textContent=view==='return'?'Confirmar devolución':'Confirmar préstamo';
   action.disabled=busy||!available||!row||(view==='lend'&&!$('worker-list').value);
 }
@@ -211,7 +218,12 @@ $('confirm-action').onclick=async()=>{
   finally{busy=false;touch();renderControls();}
 };
 
-$('wake-screen').onclick=()=>{keepScreenAwake();changeView('home');refreshState();};
+$('wake-screen').onclick=()=>{keepScreenAwake();changeView('return');refreshState();};
+$('back-to-clock').onclick=()=>{
+  if(busy)return;
+  changeView('idle');
+  $('wake-screen').focus();
+};
 $('idle-view').addEventListener('click',event=>{if(event.target!==$('wake-screen'))$('wake-screen').click();});
 document.querySelectorAll('[data-view]').forEach(button=>button.onclick=()=>changeView(button.dataset.view));
 $('worker-search').oninput=renderWorkers;

@@ -30,8 +30,9 @@ h1 { font-size: clamp(1.3rem, 3vw, 2.1rem); margin: 0 0 1rem; }
 #idle-loans { padding: 0; margin: 0; list-style: none; }
 #idle-loans li { padding: .85rem .4rem; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .row-detail { display: block; color: var(--muted); margin-top: .24rem; font-size: .91rem; }
-.actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: .65rem; margin-bottom: 1rem; }
+.actions { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .65rem; margin-bottom: 1rem; }
 .actions button { font-size: clamp(.95rem, 3vw, 1.25rem); font-weight: 700; min-height: 58px; padding-inline: .4rem; }
+#back-to-clock { background: #eef7f6; color: var(--accent); }
 .actions button[aria-pressed="true"], #confirm-action { color: #fff; background: var(--accent); border-color: var(--accent); }
 .filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 1rem; }
 label { display: block; font-weight: 600; margin: 0 0 .4rem; }
@@ -39,10 +40,12 @@ input, select { width: 100%; min-height: 46px; padding: .65rem; border: 1px soli
 .results { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 275px), 1fr)); gap: .45rem; margin-block: .65rem; }
 .result { text-align: left; overflow-wrap: anywhere; border: 1px solid var(--line); border-radius: .55rem; padding: .75rem; min-height: 60px; }
 .result[aria-pressed="true"] { background: #d9f5ef; border-color: var(--accent); }
+.return-action { display: inline-block; margin-top: .5rem; font-weight: 700; color: var(--accent); }
 .operation { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: .75rem; margin-top: 1rem; padding: .8rem; background: #eef7f6; border-radius: .6rem; }
 .feedback { padding: .65rem .8rem; border-radius: .5rem; background: #d9f5ef; }
 .feedback[data-error="true"] { background: #fbe5df; color: #742916; }
 @media (max-width: 700px) {
+  .actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .idle-view { grid-template-columns: 1fr; }
   .clock-panel { min-height: 25vh; }
   .loan-scroll { height: min(37vh, 22rem); }

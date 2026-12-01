@@ -195,6 +195,9 @@ test('Taller HTTP workflow requires a physical count and records only verified t
     await screen('/session',401);
     await call('/admin/workshop/mode',{mode:'AUTOSERVICIO'},200,'PATCH');
     await screen('/kiosk/loans',400,{...screenLoan,borrower_id:4});
+    product.module_id=1;
+    await screen('/kiosk/loans',409,screenLoan);
+    product.module_id=11;
     const selected=await screen('/kiosk/loans',200,screenLoan);
     const ticket=loans.find(row=>row.id===selected.id);
     assert.equal(ticket.borrower_id,5);
