@@ -52,8 +52,8 @@ test('Solo pantalla actualiza los préstamos, presta por nombre, devuelve y vuel
 
   state.loans.push(lent(10,{id:3,name:'Llave mixta',barcode:'LL-1',module:'Taller'}));
   await timers.get(30_000)();
-  assert.equal($('idle-loans').children[0].children[0].textContent,'Llave mixta');
-  assert.match($('idle-loans').children[0].children[1].textContent,/Ana Pérez/);
+  assert.equal($('idle-loans').children[0].children[0].textContent,'Ana Pérez');
+  assert.match($('idle-loans').children[0].children[1].textContent,/Llave mixta/);
   assert.doesNotMatch($('idle-loans').children[0].children[1].textContent,/LL-1/);
   $('wake-screen').onclick();
   assert.equal($('work-title').textContent,'Herramientas por devolver');
@@ -92,7 +92,7 @@ test('Solo pantalla actualiza los préstamos, presta por nombre, devuelve y vuel
   await $('confirm-action').onclick();
   assert.equal(posted[2].body.guest_name,'Persona sin cuenta');
   assert.equal(posted[2].body.borrower_id,undefined);
-  assert.match($('idle-loans').children.at(-1).children[1].textContent,/Persona sin cuenta/);
+  assert.equal($('idle-loans').children.at(-1).children[0].textContent,'Persona sin cuenta');
   assert.equal($('guest-name').value,'');
   buttons[1].onclick();
   $('screen-search').value='Persona sin cuenta';
@@ -128,7 +128,8 @@ test('Solo pantalla actualiza los préstamos, presta por nombre, devuelve y vuel
   buttons[1].onclick();
   $('screen-search').value='ana perez';
   $('screen-search').oninput();
-  assert.equal($('results').children[0].children[0].textContent,'Llave mixta');
+  assert.equal($('results').children[0].children[0].textContent,'Ana Pérez');
+  assert.match($('results').children[0].children[1].textContent,/Llave mixta/);
   $('results').children[0].onclick();
   assert.equal($('confirm-action').disabled,true);
   buttons[0].onclick();

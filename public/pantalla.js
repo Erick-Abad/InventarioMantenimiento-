@@ -56,7 +56,7 @@ function renderIdleLoans(){
   }
   list.replaceChildren(...loans.map(loan=>{
     const row=document.createElement('li');
-    fillRow(row,loan.name,[loan.borrower,loan.module,loan.quantity&&`${loan.quantity} u.`,clock.format(new Date(loan.loaned_at))].filter(Boolean).join(' · '));
+    fillRow(row,loan.borrower||'Prestatario sin nombre',[loan.name,loan.module,loan.quantity&&`${loan.quantity} u.`,clock.format(new Date(loan.loaned_at))].filter(Boolean).join(' · '));
     return row;
   }));
 }
@@ -167,9 +167,11 @@ function renderResults(){
   if(!filtered.some(row=>row.id===selectedId))selectedId=null;
   const elements=filtered.slice(0,limit).map(row=>{
     const entry=document.createElement(view==='inventory'?'article':'button');entry.className='result';
-    const labels=[view==='return'?row.borrower:row.barcode,row.location||row.module,row.quantity&&`${row.quantity} u.`];
+    const returning=view==='return';
+    const title=returning?(row.borrower||'Prestatario sin nombre'):row.name;
+    const labels=[returning?row.name:row.barcode,row.location||row.module,row.quantity&&`${row.quantity} u.`];
     if(view==='inventory')labels.push(row.stock===null?'Sin conteo':`${row.stock}${row.provisional?' provisional':''}`,row.availability);
-    fillRow(entry,row.name,labels.filter(Boolean).join(' · '));
+    fillRow(entry,title,labels.filter(Boolean).join(' · '));
     if(view!=='inventory'){
       entry.type='button';
       entry.disabled=busy;
@@ -216,7 +218,8 @@ function renderControls(){
   const row=selectedId===null?null:resultRows().find(item=>item.id===selectedId);
   const action=$('confirm-action');
   $('operation').hidden=!row;
-  $('selected-item').textContent=row?[row.name,view==='return'?row.borrower:row.barcode,row.quantity&&`${row.quantity} u.`].filter(Boolean).join(' · '):'';
+  const details=row&&(view==='return'?[row.borrower,row.name]:[row.name,row.barcode]);
+  $('selected-item').textContent=row?[...details,row.quantity&&`${row.quantity} u.`].filter(Boolean).join(' · '):'';
   action.textContent=view==='return'?'Confirmar devolución':'Confirmar préstamo';
   action.disabled=busy||!available||!row||(view==='lend'&&!hasBorrower);
 }
