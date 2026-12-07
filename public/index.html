@@ -62,7 +62,11 @@
 <details id="unregistered-panel" class="product-details"><summary>Prestar material sin registrar</summary>
   <form id="unregistered-form">
     <div class="toolbar"><label>Nombre del material<input name="material_name" maxlength="255" placeholder="Ej. Candado de 40 mm" required></label><label>Cantidad<input name="quantity" type="number" min="1" max="9999" step="1" value="1" required></label></div>
-    <p class="small">Se aplica el prestatario seleccionado arriba. El préstamo aparecerá en la lista de devoluciones.</p>
+    <div class="toolbar admin-only" hidden>
+      <label>¿A quién se lo prestas?<select id="material-borrower"><option value="">Selecciona un prestatario</option><option value="guest">Otro (escribir nombre)</option></select></label>
+      <label id="material-guest-wrap" hidden>Nombre del prestatario<input id="material-guest" maxlength="160" autocomplete="off"></label>
+    </div>
+    <p class="small">El nombre quedará en la lista de préstamos y devoluciones.</p>
     <button type="submit" class="primary">Registrar préstamo de material</button>
   </form>
 </details>

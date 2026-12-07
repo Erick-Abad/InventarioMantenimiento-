@@ -265,6 +265,11 @@ test('Taller HTTP workflow requires a physical count and records only verified t
     assert.ok(!(await screen('/kiosk/state',200)).loans.some(row=>row.material_id===material.id));
     const reflector={material_name:'Reflector 50 W',quantity:2,request_id:randomUUID(),area:'taller',borrower_id:5};
     const adminMaterial=await call('/unregistered-loans',reflector,201);
+    const guestMaterial=await call('/unregistered-loans',{material_name:'Candado 50 mm',quantity:1,area:'taller',
+      guest_name:'  Persona de visita  ',request_id:randomUUID()},201);
+    const listedMaterials=await call('/unregistered-loans?area=taller',undefined,200,'GET');
+    assert.equal(listedMaterials.find(row=>row.id===adminMaterial.id).collaborator,worker.full_name);
+    assert.equal(listedMaterials.find(row=>row.id===guestMaterial.id).collaborator,'Persona de visita');
     await screen('/kiosk/unregistered-loans/'+adminMaterial.id+'/return',200,{});
     const created=await call('/admin/products',{name:'Linterna LED',module_id:11,kind:'herramienta'},201);
     assert.match(created.barcode,/^PRD-[A-F0-9]{20}$/);

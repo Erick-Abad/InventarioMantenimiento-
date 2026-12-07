@@ -22,7 +22,8 @@ function logout(reason='salida'){
   token='';me=null;workshopMode=null;$('app').hidden=true;$('login').hidden=false;$('login-password').value='';$('self-credential').value='';
   for(const id of ['login-manual-code','login-scan-code','worker-code','loan-notes','loan-borrower','loan-guest'])$(id).value='';
   updateGuestBorrower();
-  $('unregistered-form').reset();$('unregistered-panel').open=false;
+  resetMaterialLoanForm();
+  setFilterOptions('material-borrower',[['guest','Otro (escribir nombre)']],'Selecciona un prestatario');
   for(const id of ['asset-details','tools-list','loans-list','recent','product-list'])$(id).replaceChildren();
   assets=[];loans=[];products=[];toolReferences=[];pickedTool=null;selectedAssetId=null;
   clearInterval(alertTimer);visibleAlerts=[];previousUnread=0;newestAlert=0;
@@ -49,6 +50,7 @@ function showApp(){
   $('login').hidden=true;$('app').hidden=false;
   $('identity').textContent=me.name+' · '+me.role;
   document.querySelectorAll('.admin-only').forEach(item=>item.hidden=!isAdmin);
+  $('material-borrower').required=isAdmin;
   $('movement-reason').required=isAdmin;
   $('movement-reason').minLength=isAdmin?5:0;
   $('history-worker').hidden=!isAdmin;
@@ -118,7 +120,7 @@ function selectArea(next,tab=activeTab==='prestamos'?'prestamos':'inventario'){
   $('worker-code').value='';$('loan-notes').value='';$('self-credential').value='';
   if($('loan-borrower').value==='guest')$('loan-borrower').value='';
   updateGuestBorrower();
-  $('unregistered-form').reset();$('unregistered-panel').open=false;
+  resetMaterialLoanForm();
   if(typeof setMaterialSource==='function')setMaterialSource('');
   $('product-search-results').hidden=true;
   $('movement-type').value='consumo';
@@ -447,6 +449,21 @@ $('loan-borrower').onchange=()=>{
   updateGuestBorrower();
   if($('loan-borrower').value==='guest')$('loan-guest').focus();
 };
+function updateMaterialBorrower(){
+  const guest=isAdmin()&&$('material-borrower').value==='guest';
+  $('material-guest-wrap').hidden=!guest;
+  $('material-guest').required=guest;
+  if(!guest)$('material-guest').value='';
+}
+function resetMaterialLoanForm(){
+  $('unregistered-form').reset();
+  $('unregistered-panel').open=false;
+  updateMaterialBorrower();
+}
+$('material-borrower').onchange=()=>{
+  updateMaterialBorrower();
+  if($('material-borrower').value==='guest')$('material-guest').focus();
+};
 const loanKey=loan=>loan.unregistered?'material-'+loan.id:String(loan.id);
 async function refreshLoans(){
   const revision=areaRevision;
@@ -461,7 +478,9 @@ async function refreshLoans(){
       catalog=result[5];
       const workers=result[4].filter(u=>u.active).map(u=>[u.id,u.full_name]);
       setFilterOptions('loan-borrower',[...workers,['guest','Otro (préstamo puntual)']],'Mi usuario');
+      setFilterOptions('material-borrower',[...workers,['guest','Otro (escribir nombre)']],'Selecciona un prestatario');
       updateGuestBorrower();
+      updateMaterialBorrower();
     }
     toolReferences=ToolAvailability.workshopToolReferences(result[2],assets);
     const moduleFilter=$('tool-module-filter'),selectedModule=moduleFilter.value;
@@ -652,9 +671,8 @@ $('edit-product').onchange=updateEdit;$('edit-product-form').onsubmit=async e=>{
 $('adjust-form').onsubmit=async e=>{e.preventDefault();if(!workerReady())return;if(!confirm('Este ajuste queda registrado en auditoría. ¿Continuar?'))return;try{await scopedPost('/admin/adjust',{product_id:Number($('adjust-product').value),new_stock_units:Number($('adjust-stock').value),reason:$('adjust-reason').value,physical_verification:$('adjust-verified').checked});notice('Ajuste registrado');await load()}catch(ex){notice(ex.message)}};
 $('new-user-form').onsubmit=async e=>{e.preventDefault();try{await post('/admin/users',Object.fromEntries(new FormData(e.target)));e.target.reset();notice('Colaborador registrado');await loadCatalogAdmin()}catch(ex){notice(ex.message)}};
 $('new-asset-form').onsubmit=async e=>{e.preventDefault();try{await scopedPost('/admin/tools',{product_id:Number($('asset-product').value),asset_barcodes:$('new-asset-code').value.split(/\r?\n/).map(code=>code.trim()).filter(Boolean),location_id:$('new-asset-location').value||null,description:$('new-asset-description').value,physical_verification:$('asset-verified').checked});notice('Unidades físicas registradas');e.target.reset();await loadCatalogAdmin()}catch(ex){notice(ex.message)}};
-function loanFormDetails(){
-  const borrower=$('loan-borrower').value;
-  const identity=borrower==='guest'?{guest_name:$('loan-guest').value.trim()}:{borrower_id:borrower||null};
+function loanFormDetails(borrower=$('loan-borrower').value,guestName=$('loan-guest').value.trim()){
+  const identity=borrower==='guest'?{guest_name:guestName}:{borrower_id:borrower||null};
   return {...identity,notes:$('loan-notes').value,due_at:$('loan-due').value?new Date($('loan-due').value).toISOString():null};
 }
 $('unregistered-form').onsubmit=async event=>{
@@ -663,20 +681,22 @@ $('unregistered-form').onsubmit=async event=>{
   if(!canOperateTools())return notice('El administrador debe habilitar el autoservicio.');
   const credential=$('self-credential');
   if(!isAdmin()&&!credential.value.trim()){credential.focus();return notice('Escanea primero tu credencial.');}
-  if(isAdmin()&&$('loan-borrower').value==='guest'&&!$('loan-guest').value.trim()){
-    $('loan-guest').focus();return notice('Escribe el nombre del prestatario.');
+  const borrower=$('material-borrower'),guestName=$('material-guest').value.trim();
+  if(isAdmin()&&!borrower.value){borrower.focus();return notice('Selecciona un prestatario.');}
+  if(isAdmin()&&borrower.value==='guest'&&!guestName){
+    $('material-guest').focus();return notice('Escribe el nombre del prestatario.');
   }
   const form=event.currentTarget, button=event.submitter, revision=areaRevision;
   const {material_name,quantity}=Object.fromEntries(new FormData(form));
+  const recipient=isAdmin()?(borrower.value==='guest'?guestName:borrower.selectedOptions[0].textContent):me.name;
   button.disabled=true;loanPending=true;
   try{
-    const identity=isAdmin()?loanFormDetails():{employee_barcode:credential.value.trim(),notes:$('loan-notes').value};
+    const identity=isAdmin()?loanFormDetails(borrower.value,guestName):{employee_barcode:credential.value.trim(),notes:$('loan-notes').value};
     await scopedPost('/unregistered-loans',{...identity,material_name,quantity:Number(quantity),request_id:crypto.randomUUID()});
-    notice('Préstamo de material registrado.');
+    notice(`Préstamo de material registrado a nombre de ${recipient}.`);
     if(revision!==areaRevision)return;
-    form.reset();$('unregistered-panel').open=false;
+    resetMaterialLoanForm();
     $('loan-notes').value='';credential.value='';
-    if($('loan-borrower').value==='guest'){$('loan-borrower').value='';updateGuestBorrower();}
     await refreshLoans();
   }catch(ex){notice(ex.message);}
   finally{button.disabled=false;loanPending=false;if(revision===areaRevision)renderTools();}
