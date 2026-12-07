@@ -35,8 +35,11 @@ test('Solo pantalla actualiza los préstamos, presta por nombre, devuelve y vuel
       if(url.endsWith('/catalog'))output={tools:[available],workers:[personnel],products:[{...available,stock:1,availability:'Disponible'}]};
       if(options.body){
         posted.push({url,body:JSON.parse(options.body)});
-        if(url.endsWith('/loans'))state.loans.push(lent(11,available,posted.at(-1).body.guest_name));
-        else state.loans=state.loans.filter(loan=>loan.id!==11);
+        const body=posted.at(-1).body;
+        if(url.endsWith('/unregistered-loans'))state.loans.push({id:'material-11',material_id:11,name:body.material_name,
+          quantity:body.quantity,borrower:body.guest_name,loaned_at:new Date().toISOString()});
+        else if(url.endsWith('/loans'))state.loans.push(lent(11,available,body.guest_name));
+        else state.loans=state.loans.filter(loan=>loan.id!==(url.includes('/unregistered-loans/')?'material-11':11));
         output={ok:true};
       }
       return {ok:true,json:async()=>JSON.parse(JSON.stringify(output))};
@@ -98,6 +101,25 @@ test('Solo pantalla actualiza los préstamos, presta por nombre, devuelve y vuel
   await $('confirm-action').onclick();
   assert.equal(posted[3].url,'/api/kiosk/loans/11/return');
 
+  buttons[0].onclick();
+  await settle();
+  $('worker-list').value='guest';
+  $('worker-list').onchange();
+  $('guest-name').value='Persona sin cuenta';
+  $('screen-material-name').value='Candado';
+  $('screen-material-name').oninput();
+  assert.equal($('screen-material-submit').disabled,false);
+  await $('screen-material-form').onsubmit({preventDefault(){}});
+  assert.equal(posted[4].url,'/api/kiosk/unregistered-loans');
+  assert.equal(posted[4].body.material_name,'Candado');
+  assert.equal(posted[4].body.quantity,1);
+  buttons[1].onclick();
+  $('screen-search').value='candado';
+  $('screen-search').oninput();
+  $('results').children[0].onclick();
+  await $('confirm-action').onclick();
+  assert.equal(posted[5].url,'/api/kiosk/unregistered-loans/11/return');
+
   state.mode='ADMIN_PRESENTE';
   await timers.get(30_000)();
   assert.equal(buttons[0].disabled,false);
@@ -129,5 +151,5 @@ test('Solo pantalla actualiza los préstamos, presta por nombre, devuelve y vuel
     assert.equal($('active-view').hidden,true);
     assert.equal($('screen-search').value,'');
   }
-  assert.equal(posted.length,4);
+  assert.equal(posted.length,6);
 });

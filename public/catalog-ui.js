@@ -3,7 +3,10 @@ let catalog={modules:[],locations:[]}, catalogUsers=[], importPreviewFile=null, 
 function clearCatalogSession(){
   catalog={modules:[],locations:[]};catalogUsers=[];importPreviewFile=null;auditNext=null;
   clearBatchPreview();
-  for(const id of ['edit-user','batch-tools','audit-list','catalog-preview'])$(id).replaceChildren();
+  for(const id of ['edit-user','batch-tools','audit-list','catalog-preview','unregistered-report-list'])$(id).replaceChildren();
+  $('unregistered-report').open=false;
+  $('create-product-form').reset();
+  setMaterialSource('');
   $('audit-panel').open=false;
   $('catalog-apply').hidden=true;
   $('catalog-file').value='';
@@ -46,6 +49,7 @@ async function loadCatalogAdmin(){
   $('catalog-location-form').elements.module_id.onchange();
   $('catalog-module-editor').onchange();
   $('edit-user').onchange();
+  if($('unregistered-report').open)loadMaterialReport();
 }
 
 $('asset-product').onchange=()=>renderProductLocations(products.find(row=>String(row.id)===$('edit-product').value));
@@ -69,8 +73,53 @@ $('edit-user').onchange=()=>{
   userForm.elements.active.checked=Boolean(user?.active);
 };
 
-for(const [form,endpoint,message] of [[$('create-product-form'),'/admin/products','Producto creado con conteo pendiente.'],
-  [moduleForm,'/admin/modules','Módulo guardado.'],[locationForm,'/admin/locations','Ubicación guardada.']]){
+const createProductForm=$('create-product-form');
+function setMaterialSource(name){
+  createProductForm.elements.material_source.value=name;
+  $('material-source-note').hidden=!name;
+  $('material-source-name').textContent=name?'Material del reporte · '+name:'';
+}
+$('clear-material-source').onclick=()=>setMaterialSource('');
+createProductForm.onsubmit=async event=>{
+  event.preventDefault();
+  const button=event.submitter, revision=areaRevision;
+  const values=Object.fromEntries(new FormData(createProductForm));
+  button.disabled=true;
+  try{
+    const {id,barcode}=await scopedPost('/admin/products',values);
+    if(revision!==areaRevision)return;
+    createProductForm.reset();
+    setMaterialSource('');
+    createProductForm.elements.module_id.value=values.module_id;
+    notice(`Producto creado. Código de barras ${barcode}. Conteo pendiente.`);
+    await load();
+    if(revision===areaRevision){$('edit-product').value=String(id);$('edit-product').onchange();}
+    if(revision===areaRevision&&$('unregistered-report').open)await loadMaterialReport();
+  }catch(e){notice(e.message);}
+  finally{button.disabled=false;}
+};
+
+async function loadMaterialReport(){
+  const revision=areaRevision, target=$('unregistered-report-list');
+  target.textContent='Cargando reporte…';
+  try{
+    const rows=await api(areaEndpoint('/admin/unregistered-loans/report'));
+    if(revision!==areaRevision)return;
+    if(!rows.length){target.textContent='Todavía no hay préstamos de materiales sin registrar en esta área.';return;}
+    target.innerHTML=table(['Material','Préstamos','Unidades prestadas','Unidades pendientes','Último préstamo','Catálogo'],
+      rows.map(row=>[row.material_name,row.times,row.units,row.open_units,dateLabel(row.latest),row.catalog_barcode?`Agregado · ${row.catalog_barcode}`:'']));
+    for(const [index,row] of rows.entries()){
+      if(row.catalog_barcode)continue;
+      const button=document.createElement('button');
+      button.type='button';button.textContent='Preparar producto';
+      button.onclick=()=>{const name=createProductForm.elements.name;setMaterialSource(row.material_name);name.value=row.material_name;name.focus();};
+      target.querySelector('tbody').rows[index].lastElementChild.append(button);
+    }
+  }catch(e){if(revision===areaRevision)target.textContent=e.message;}
+}
+$('unregistered-report').ontoggle=()=>{if($('unregistered-report').open&&isAdmin())loadMaterialReport();};
+
+for(const [form,endpoint,message] of [[moduleForm,'/admin/modules','Módulo guardado.'],[locationForm,'/admin/locations','Ubicación guardada.']]){
   form.onsubmit=async event=>{
     event.preventDefault();
     try{await post(endpoint,Object.fromEntries(new FormData(form)));notice(message);await loadCatalogAdmin();await load();}

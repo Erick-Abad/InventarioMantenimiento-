@@ -36,6 +36,10 @@ h1 { font-size: clamp(1.3rem, 3vw, 2.1rem); margin: 0 0 1rem; }
 #back-to-clock { background: #eef7f6; color: var(--accent); }
 .actions button[aria-pressed="true"], #confirm-action { color: #fff; background: var(--accent); border-color: var(--accent); }
 .filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 1rem; }
+#screen-material-panel { margin-block: .5rem 1rem; padding: .85rem; border: 1px solid var(--line); border-radius: .55rem; }
+#screen-material-panel summary { cursor: pointer; font-weight: 650; }
+#screen-material-form { margin-top: .9rem; align-items: end; }
+#screen-material-form button { margin-bottom: .7rem; }
 label { display: block; font-weight: 600; margin: 0 0 .4rem; }
 input, select { width: 100%; min-height: 46px; padding: .65rem; border: 1px solid #a9bec6; border-radius: .5rem; color: var(--ink); background: #fff; margin-bottom: .7rem; }
 .results { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 275px), 1fr)); gap: .45rem; margin-block: .65rem; }

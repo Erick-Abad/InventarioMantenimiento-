@@ -8,6 +8,8 @@ test('Taller HTTP workflow requires a physical count and records only verified t
   const product = { module_id:11, barcode:'CTH000001', kind:'herramienta', active:0, stock_units:null, last_counted_at:null };
   const assets = [];
   const loans = [];
+  const materials = [], createdProducts=[];
+  const catalogMaterials=new Map();
   const audit = [];
   const password = 'test-password-42';
   const account = { id:4, full_name:'Prueba', role:'administrador', active:1, password_hash:await bcrypt.hash(password,4) };
@@ -36,6 +38,36 @@ test('Taller HTTP workflow requires a physical count and records only verified t
       if (sql.startsWith('UPDATE workshop_control')) {mode=args[0];return [{affectedRows:1}];}
       if (sql.includes('WHERE id=? AND employee_barcode=?')) return [args[0]===4&&args[1]==='EMP-4' ? [account] : []];
       if (sql.includes('SELECT id,full_name,password_hash,role,active')) return [[users.get(Number(args[0]))]];
+      if (sql.startsWith('SELECT id FROM users WHERE id=? AND active=1 FOR SHARE')) return [users.get(args[0])?.active?[users.get(args[0])]:[]];
+      if (sql.startsWith('SELECT id FROM modules WHERE id=? FOR UPDATE')) return [args[0]===11?[{id:11}]:[]];
+      if (sql.startsWith('SELECT id FROM tool_assets WHERE asset_barcode=')) return [[]];
+      if (sql.includes('MAX(source_row)')) return [[{source_row:2}]];
+      if (sql.startsWith('INSERT INTO products')) {
+        createdProducts.push({name:args[2],sap:args[3],barcode:args[4]});
+        return [{insertId:createdProducts.length+100}];
+      }
+      if (sql.startsWith('INSERT INTO inventory(product_id,stock_units)')) return [{affectedRows:1}];
+      if(sql.startsWith('INSERT INTO unregistered_loans')){
+        if(materials.some(row=>row.request_id===args[8]))throw Object.assign(Error('duplicate'),{code:'ER_DUP_ENTRY'});
+        materials.push({id:materials.length+1,area:args[0],product:args[1],quantity:args[2],borrower_id:args[3],
+          collaborator:args[4]||users.get(args[3])?.full_name,loaned_by:args[5],loaned_at:new Date(),request_id:args[8],returned_at:null});
+        return [{insertId:materials.length}];
+      }
+      if(sql.includes('SELECT l.id,l.material_name product'))return [materials.filter(row=>row.area===args[0]&&
+        (!sql.includes('l.returned_at IS NULL ORDER')||!row.returned_at)&&(!args[1]||row.borrower_id===args[1]))];
+      if(sql.startsWith('SELECT id FROM unregistered_loans WHERE area='))return [materials.filter(row=>row.area===args[0]&&row.product===args[1])];
+      if(sql.startsWith('INSERT INTO unregistered_material_catalog')){
+        catalogMaterials.set(args[1],createdProducts[args[2]-101].barcode);
+        return [{affectedRows:1}];
+      }
+      if(sql.startsWith('SELECT summary.*,p.barcode catalog_barcode'))return [materials.filter(row=>row.area===args[0]).map(row=>
+        ({material_name:row.product,catalog_barcode:catalogMaterials.get(row.product)||null}))];
+      if(sql.startsWith('SELECT id,borrower_id,returned_at FROM unregistered_loans'))return [materials.filter(row=>row.id===args[0]&&row.area===args[1])];
+      if(sql.startsWith('UPDATE unregistered_loans SET returned_at')){
+        const material=materials.find(row=>row.id===args[2]);
+        material.returned_at=new Date();material.received_by=args[0];
+        return [{affectedRows:1}];
+      }
       if (sql.includes('credential_matches FROM users')) return [[{...users.get(args[1]),credential_matches:args[0]===`EMP-${args[1]}`}]];
       if (sql.includes('SELECT role,active FROM users')) return [[account]];
       if (sql.includes("SELECT id FROM users WHERE id=? AND role='administrador'"))return [args[0]===account.id&&account.active?[account]:[]];
@@ -217,8 +249,35 @@ test('Taller HTTP workflow requires a physical count and records only verified t
     assert.equal(guestTicket.loaned_by,4);
     assert.ok(audit.at(-1).details.station_id);
     await screen('/kiosk/loans/'+guestTicket.id+'/return',200,{});
+    const materialRequest={material_name:'  Candado   de 40 mm ',quantity:3,guest_name:'Persona sin cuenta',request_id:randomUUID()};
+    await screen('/kiosk/unregistered-loans',400,{...materialRequest,quantity:0});
+    const material=await screen('/kiosk/unregistered-loans',201,materialRequest);
+    await screen('/kiosk/unregistered-loans',409,materialRequest);
+    assert.equal(materials[0].product,'Candado de 40 mm');
+    assert.equal(materials[0].loaned_by,4);
+    assert.equal(audit.at(-1).action,'prestamo_material_sin_registro');
+    const openMaterial=(await screen('/kiosk/state',200)).loans.find(row=>row.material_id===material.id);
+    assert.equal(openMaterial.quantity,3);
+    assert.equal(openMaterial.borrower,'Persona sin cuenta');
+    await call('/unregistered-loans/'+material.id+'/return',{area:'valvulas'},409);
+    await call('/unregistered-loans/'+material.id+'/return',{area:'taller'},200);
+    await screen('/kiosk/unregistered-loans/'+material.id+'/return',409,{});
+    assert.ok(!(await screen('/kiosk/state',200)).loans.some(row=>row.material_id===material.id));
+    const reflector={material_name:'Reflector 50 W',quantity:2,request_id:randomUUID(),area:'taller',borrower_id:5};
+    const adminMaterial=await call('/unregistered-loans',reflector,201);
+    await screen('/kiosk/unregistered-loans/'+adminMaterial.id+'/return',200,{});
+    const created=await call('/admin/products',{name:'Linterna LED',module_id:11,kind:'herramienta'},201);
+    assert.match(created.barcode,/^PRD-[A-F0-9]{20}$/);
+    assert.equal(createdProducts[0].sap,null);
+    assert.equal(createdProducts[0].barcode,created.barcode);
+    const reportEndpoint='/admin/unregistered-loans/report?area=taller';
+    assert.equal((await call(reportEndpoint,undefined,200,'GET')).find(row=>row.material_name===reflector.material_name).catalog_barcode,null);
+    const linked=await call('/admin/products',{name:'Reflector LED 50 W',module_id:11,kind:'herramienta',area:'taller',material_source:reflector.material_name},201);
+    assert.equal((await call(reportEndpoint,undefined,200,'GET')).find(row=>row.material_name===reflector.material_name).catalog_barcode,linked.barcode);
     await call('/admin/workshop/mode',{mode:'ADMIN_PRESENTE'},200,'PATCH');
+    await screen('/kiosk/unregistered-loans',403,{...materialRequest,request_id:randomUUID()});
     token=workerToken;
+    await call(reportEndpoint,undefined,403,'GET');
     await call('/loans',{...selfLoan,request_id:randomUUID()},403);
     worker.active=0;
     await call('/loans',{...selfLoan,request_id:randomUUID()},401);

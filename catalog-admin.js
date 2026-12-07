@@ -1,4 +1,5 @@
 const ExcelJS = require('exceljs');
+const { randomBytes } = require('node:crypto');
 const { invalid } = require('./inventory-area');
 const { audit, transaction } = require('./workshop-control');
 
@@ -32,23 +33,23 @@ async function saveDetails(db, productId, moduleId, input) {
 }
 
 async function createProduct(db, userId, input) {
-  const name=optionalText(input.name,255,'Nombre'), barcode=optionalText(input.barcode,70,'Código de barras');
+  const name=optionalText(input.name,255,'Nombre');
+  const barcode=optionalText(input.barcode,70,'Código de barras')||'PRD-'+randomBytes(10).toString('hex').toUpperCase();
   const sap=optionalText(input.sap_code,80,'SAP'), notes=optionalText(input.notes,4000,'Observaciones');
   const moduleId=integerId(input.module_id), kind=input.kind||'pendiente';
-  if (!name||!moduleId||!kinds.includes(kind)||barcode&&/^CTH[0-9]{6}$/i.test(barcode)) throw invalid('Indica nombre, módulo y un código distinto a los CTH de la carga.');
+  if (!name||!moduleId||!kinds.includes(kind)) throw invalid('Indica un nombre, módulo y tipo válidos.');
+  if (/^CTH[0-9]{6}$/i.test(barcode)) throw invalid('Los códigos CTH están reservados para la carga original.');
   const [[module]]=await db.query('SELECT id FROM modules WHERE id=? FOR UPDATE', [moduleId]);
   if (!module) throw invalid('Módulo inexistente.');
-  if (barcode) {
-    const [[asset]]=await db.query('SELECT id FROM tool_assets WHERE asset_barcode=?', [barcode]);
-    if (asset) throw invalid('El código ya está asignado a una unidad física.',409);
-  }
+  const [[asset]]=await db.query('SELECT id FROM tool_assets WHERE asset_barcode=?', [barcode]);
+  if (asset) throw invalid('El código ya está asignado a una unidad física.',409);
   const [[sequence]]=await db.query('SELECT COALESCE(MAX(source_row),0)+1 source_row FROM products WHERE module_id=?', [moduleId]);
   const [result]=await db.query('INSERT INTO products(module_id,source_row,name,sap_code,barcode,kind,notes,active) VALUES(?,?,?,?,?,?,?,0)',
     [moduleId,sequence.source_row,name,sap,barcode,kind,notes]);
   await db.query('INSERT INTO inventory(product_id,stock_units) VALUES(?,NULL)', [result.insertId]);
   if (input.details) await saveDetails(db,result.insertId,moduleId,input.details);
   await audit(db,userId,'crear_producto','products',result.insertId,{module_id:moduleId,name,barcode,kind});
-  return result.insertId;
+  return {id:result.insertId,barcode};
 }
 
 async function catalogStructure(db) {

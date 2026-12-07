@@ -56,7 +56,7 @@ function renderIdleLoans(){
   }
   list.replaceChildren(...loans.map(loan=>{
     const row=document.createElement('li');
-    fillRow(row,loan.name,[loan.borrower,loan.module,clock.format(new Date(loan.loaned_at))].filter(Boolean).join(' · '));
+    fillRow(row,loan.name,[loan.borrower,loan.module,loan.quantity&&`${loan.quantity} u.`,clock.format(new Date(loan.loaned_at))].filter(Boolean).join(' · '));
     return row;
   }));
 }
@@ -107,6 +107,8 @@ function changeView(next){
   view=next;selectedId=null;limit=batchSize;
   $('screen-search').value='';$('worker-search').value='';$('worker-list').value='';
   $('guest-name').value='';
+  $('screen-material-name').value='';$('screen-material-quantity').value='1';
+  $('screen-material-panel').open=false;$('screen-material-panel').hidden=next!=='lend';
   $('feedback').hidden=true;
   $('idle-view').hidden=next!=='idle';
   $('active-view').hidden=next==='idle';
@@ -165,7 +167,7 @@ function renderResults(){
   if(!filtered.some(row=>row.id===selectedId))selectedId=null;
   const elements=filtered.slice(0,limit).map(row=>{
     const entry=document.createElement(view==='inventory'?'article':'button');entry.className='result';
-    const labels=[view==='return'?row.borrower:row.barcode,row.location||row.module];
+    const labels=[view==='return'?row.borrower:row.barcode,row.location||row.module,row.quantity&&`${row.quantity} u.`];
     if(view==='inventory')labels.push(row.stock===null?'Sin conteo':`${row.stock}${row.provisional?' provisional':''}`,row.availability);
     fillRow(entry,row.name,labels.filter(Boolean).join(' · '));
     if(view!=='inventory'){
@@ -191,40 +193,63 @@ function renderResults(){
   renderControls();
 }
 
+function screenBorrower(){
+  const worker=$('worker-list').value;
+  if(worker==='guest'){
+    const name=$('guest-name').value.trim();
+    return name?{guest_name:name}:null;
+  }
+  return worker?{borrower_id:Number(worker)}:null;
+}
+
 function renderControls(){
   const available=paired&&statusMode==='AUTOSERVICIO';
   document.querySelectorAll('[data-view]').forEach(button=>{
     button.disabled=busy||!paired;
   });
   $('back-to-clock').disabled=busy;
-  const worker=$('worker-list'),guestName=$('guest-name');
-  $('guest-fields').hidden=view!=='lend'||worker.value!=='guest';
-  const hasBorrower=worker.value==='guest'?Boolean(guestName.value.trim()):Boolean(worker.value);
+  $('guest-fields').hidden=view!=='lend'||$('worker-list').value!=='guest';
+  const hasBorrower=Boolean(screenBorrower());
+  const quantity=Number($('screen-material-quantity').value);
+  $('screen-material-submit').disabled=busy||!available||!hasBorrower||!$('screen-material-name').value.trim()||
+    !Number.isInteger(quantity)||quantity<1||quantity>9999;
   const row=selectedId===null?null:resultRows().find(item=>item.id===selectedId);
   const action=$('confirm-action');
   $('operation').hidden=!row;
-  $('selected-item').textContent=row?[row.name,view==='return'?row.borrower:row.barcode].filter(Boolean).join(' · '):'';
+  $('selected-item').textContent=row?[row.name,view==='return'?row.borrower:row.barcode,row.quantity&&`${row.quantity} u.`].filter(Boolean).join(' · '):'';
   action.textContent=view==='return'?'Confirmar devolución':'Confirmar préstamo';
   action.disabled=busy||!available||!row||(view==='lend'&&!hasBorrower);
 }
 
-$('confirm-action').onclick=async()=>{
-  if($('confirm-action').disabled)return;
-  const returning=view==='return',item=selectedId;
+async function submitOperation(path,body,returning=false){
   busy=true;renderControls();
   try{
-    if(returning)await request(`/loans/${item}/return`,{});
-    else{
-      const worker=$('worker-list').value;
-      const borrower=worker==='guest'?{guest_name:$('guest-name').value.trim()}:{borrower_id:Number(worker)};
-      await request('/loans',{asset_id:item,...borrower,request_id:crypto.randomUUID()});
-    }
+    await request(path,body);
     changeView('home');
     message(returning?'Devolución registrada.':'Préstamo registrado.');
     await refreshState();
   }catch(error){message(error.message,true);await refreshState();}
   finally{busy=false;touch();renderControls();}
+}
+
+$('confirm-action').onclick=()=>{
+  if($('confirm-action').disabled)return;
+  if(view==='return'){
+    const row=loans.find(loan=>loan.id===selectedId);
+    const path=row.material_id?`/unregistered-loans/${row.material_id}/return`:`/loans/${row.id}/return`;
+    return submitOperation(path,{},true);
+  }
+  return submitOperation('/loans',{asset_id:selectedId,...screenBorrower(),request_id:crypto.randomUUID()});
 };
+
+$('screen-material-form').onsubmit=event=>{
+  event.preventDefault();
+  if(view!=='lend'||$('screen-material-submit').disabled)return;
+  return submitOperation('/unregistered-loans',{...screenBorrower(),material_name:$('screen-material-name').value.trim(),
+    quantity:Number($('screen-material-quantity').value),request_id:crypto.randomUUID()});
+};
+$('screen-material-name').oninput=renderControls;
+$('screen-material-quantity').oninput=renderControls;
 
 $('wake-screen').onclick=()=>{keepScreenAwake();changeView('return');refreshState();};
 $('back-to-clock').onclick=()=>{

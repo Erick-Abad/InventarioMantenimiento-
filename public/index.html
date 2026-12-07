@@ -58,7 +58,15 @@
   <select id="loan-borrower" aria-label="Prestatario"><option value="">Mi usuario</option><option value="guest">Otro (préstamo puntual)</option></select>
   <label id="loan-guest-wrap" hidden>Nombre del prestatario<input id="loan-guest" maxlength="160" autocomplete="off"></label>
   <label>Vencimiento <input type="datetime-local" id="loan-due"></label>
-</div><label>Observaciones<input id="loan-notes" maxlength="255"></label><div class="buttonline"><button type="button" id="camera-asset">Escanear con cámara</button><button type="button" id="loan-asset" class="primary" disabled>Registrar préstamo</button><button type="button" id="return-asset" hidden>Devolver herramienta</button></div><div id="asset-details" class="product-details" tabindex="-1" aria-live="polite" hidden></div><div id="tools-list"></div>
+</div><label>Observaciones<input id="loan-notes" maxlength="255"></label><div class="buttonline"><button type="button" id="camera-asset">Escanear con cámara</button><button type="button" id="loan-asset" class="primary" disabled>Registrar préstamo</button><button type="button" id="return-asset" hidden>Devolver herramienta</button></div>
+<details id="unregistered-panel" class="product-details"><summary>Prestar material sin registrar</summary>
+  <form id="unregistered-form">
+    <div class="toolbar"><label>Nombre del material<input name="material_name" maxlength="255" placeholder="Ej. Candado de 40 mm" required></label><label>Cantidad<input name="quantity" type="number" min="1" max="9999" step="1" value="1" required></label></div>
+    <p class="small">Se aplica el prestatario seleccionado arriba. El préstamo aparecerá en la lista de devoluciones.</p>
+    <button type="submit" class="primary">Registrar préstamo de material</button>
+  </form>
+</details>
+<div id="asset-details" class="product-details" tabindex="-1" aria-live="polite" hidden></div><div id="tools-list"></div>
 <div class="buttonline pagination"><button id="tools-prev" type="button" disabled>Anterior</button><span id="tools-page" aria-live="polite"></span><button id="tools-next" type="button" disabled>Siguiente</button></div>
 <h2>Préstamos registrados</h2><div id="loans-list"></div>
 <form id="return-form" class="product-details" hidden>
@@ -79,9 +87,10 @@
 <div class="two-cols">
  <div class="panel"><h2>Crear producto</h2>
  <form id="create-product-form">
+   <input name="material_source" type="hidden"><div id="material-source-note" class="small" hidden><p id="material-source-name"></p><button id="clear-material-source" type="button">Quitar vínculo con el reporte</button></div>
   <label>Módulo<select name="module_id" class="catalog-module" required></select></label>
   <label>Nombre con medida<input name="name" maxlength="255" required></label>
-  <label>Código de barras<input name="barcode" maxlength="70"></label><label>SAP<input name="sap_code" maxlength="80"></label>
+   <p class="small">El código de barras se genera al guardar.</p><label>SAP (opcional)<input name="sap_code" maxlength="80"></label>
   <label>Tipo<select name="kind"><option value="pendiente">Pendiente</option><option value="herramienta">Herramienta</option><option value="consumible">Consumible</option></select></label>
   <button type="submit">Crear producto</button>
  </form></div>
@@ -123,6 +132,10 @@
   <button id="batch-apply" type="button" hidden>Confirmar estado</button>
  </form>
 </div>
+<details class="panel" id="unregistered-report">
+ <summary>Materiales sin registrar más prestados</summary>
+ <div id="unregistered-report-list" aria-live="polite"></div>
+</details>
 <details class="panel" id="audit-panel">
  <summary>Auditoría administrativa</summary>
  <div id="audit-list" aria-live="polite"></div>

@@ -58,6 +58,14 @@
             <input id="screen-search" type="search" autocomplete="off">
           </div>
         </div>
+        <details id="screen-material-panel" hidden>
+          <summary>Prestar material sin registrar</summary>
+          <form id="screen-material-form" class="filters">
+            <div><label for="screen-material-name">Nombre del material</label><input id="screen-material-name" maxlength="255" placeholder="Ej. Reflector de 50 W" required></div>
+            <div><label for="screen-material-quantity">Cantidad</label><input id="screen-material-quantity" type="number" min="1" max="9999" step="1" value="1" required></div>
+            <div><button id="screen-material-submit" type="submit" disabled>Confirmar préstamo de material</button></div>
+          </form>
+        </details>
         <div id="results" class="results" aria-label="Resultados"></div>
         <button id="more-results" type="button" hidden>Ver más</button>
         <div id="operation" class="operation" hidden>

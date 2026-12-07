@@ -4,6 +4,7 @@ const { invalid, listAreaProducts, TALLER_ID } = require('./inventory-area');
 const { getMode } = require('./workshop-control');
 const { listToolAssets } = require('./tool-inventory');
 const { loanBlockReason } = require('./public/tool-availability');
+const { listUnregisteredLoans } = require('./unregistered-loans');
 
 const COOKIE = 'inventario_pantalla';
 const lifetime = 30 * 24 * 60 * 60 * 1000;
@@ -29,15 +30,18 @@ async function kioskOperator(pool, req) {
 }
 
 async function kioskState(pool) {
-  const [control,[loans]]=await Promise.all([
+  const [control,[loans],materials]=await Promise.all([
     getMode(pool),
     pool.query(`SELECT l.id,t.id asset_id,t.asset_barcode barcode,p.name,m.name module,l.loaned_at,
       COALESCE(l.guest_name,u.full_name) borrower
       FROM loans l JOIN tool_assets t ON t.id=l.asset_id JOIN products p ON p.id=t.product_id
       LEFT JOIN users u ON u.id=l.borrower_id
-      JOIN modules m ON m.id=p.module_id WHERE l.returned_at IS NULL ORDER BY l.loaned_at DESC,l.id DESC`)
+      JOIN modules m ON m.id=p.module_id WHERE l.returned_at IS NULL ORDER BY l.loaned_at DESC,l.id DESC`),
+    listUnregisteredLoans(pool,{area:'taller',open:true})
   ]);
-  return { mode:control.mode,loans };
+  const pendingMaterials=materials.map(row=>({id:`material-${row.id}`,material_id:row.id,name:row.product,quantity:row.quantity,
+    module:'Material sin registrar',loaned_at:row.loaned_at,borrower:row.collaborator}));
+  return {mode:control.mode,loans:[...loans,...pendingMaterials].sort((a,b)=>new Date(b.loaned_at)-new Date(a.loaned_at))};
 }
 
 async function kioskCatalog(pool) {

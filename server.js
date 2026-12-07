@@ -6,6 +6,7 @@ const {optionalText,locationId,saveDetails,createProduct,catalogStructure,saveMo
 const {changeAssets,editAsset,barcodeSvg}=require('./asset-admin');
 const {unreadEntries,markEntriesRead}=require('./entry-alerts');
 const {pairKiosk,kioskOperator,kioskState,kioskCatalog}=require('./kiosk');
+const {materialDetails,listUnregisteredLoans,saveMaterialLoan,receiveMaterialLoan,materialReport,linkMaterialToProduct}=require('./unregistered-loans');
 const app=express();app.disable('x-powered-by');app.use(helmet({contentSecurityPolicy:false}));app.use(express.json({limit:'32kb',type:req=>!req.path.startsWith('/api/admin/catalog/import')&&req.is('application/json')}));app.use(express.static(path.join(__dirname,'public')));
 app.use('/vendor/zxing',express.static(path.join(__dirname,'node_modules','@zxing','browser','umd'),{index:false,maxAge:'1d'}));
 const safe=(f)=>(req,res,next)=>Promise.resolve(f(req,res,next)).catch(next);
@@ -46,6 +47,8 @@ app.get('/api/health',safe(async(req,res)=>{
  await getMode(pool);
  await pool.query('SELECT 1 FROM app_sessions s,product_details p,inventory_locations l,tool_locations t,workshop_provisional_stock w LIMIT 0');
  await pool.query('SELECT guest_name FROM loans LIMIT 0');
+ await pool.query('SELECT id FROM unregistered_loans LIMIT 0');
+ await pool.query('SELECT product_id FROM unregistered_material_catalog LIMIT 0');
  res.json({ok:true,database:'connected'});
 }));
 app.get('/api/login/users',rateLimit({windowMs:15*60*1000,limit:60,standardHeaders:'draft-7',legacyHeaders:false}),safe(async(req,res)=>{
@@ -196,8 +199,15 @@ app.patch('/api/admin/users/:id',auth,admin,safe(async(req,res)=>{
 }));
 app.get('/api/admin/catalog',auth,admin,safe(async(req,res)=>res.json(await catalogStructure(pool))));
 app.post('/api/admin/products',auth,admin,safe(async(req,res)=>{
- const id=await transaction(pool,db=>createProduct(db,req.user.id,req.body));
- res.status(201).json({id});
+ const source=optionalText(req.body.material_source,255,'Material del reporte');
+ const area=source?materialArea(req.body.area):null;
+ if(source)requireArea(req.body.module_id,area);
+ const product=await transaction(pool,async db=>{
+  const created=await createProduct(db,req.user.id,req.body);
+  if(source)await linkMaterialToProduct(db,{area,name:source,productId:created.id});
+  return created;
+ });
+ res.status(201).json(product);
 }));
 app.post('/api/admin/modules',auth,admin,safe(async(req,res)=>res.json({id:await saveModule(pool,req.user.id,req.body)})));
 app.post('/api/admin/locations',auth,admin,safe(async(req,res)=>res.json({id:await saveLocation(pool,req.user.id,req.body)})));
@@ -365,29 +375,44 @@ app.post('/api/admin/tools/:id/validate',auth,admin,safe(async(req,res)=>{
  await changeAssets(pool,req.user.id,{...req.body,ids:[id],status:'disponible',apply:true});
  res.json({ok:true,id,asset_status:'disponible'});
 }));
+function loanGuest(req){
+ const guestRequested=req.body.guest_name!=null;
+ if(guestRequested&&!req.kiosk&&req.user.role!=='administrador')throw invalid('Solo el administrador puede registrar un préstamo puntual.',403);
+ const guestName=guestRequested?optionalText(req.body.guest_name,160,'Nombre del prestatario'):null;
+ if(guestRequested&&(!guestName||req.body.borrower_id!=null))throw invalid('Escribe el nombre del prestatario puntual o elige un usuario de la lista.');
+ return guestName;
+}
+
+async function loanIdentity(c,req,guestName){
+ if(req.kiosk){
+  await requireKioskMode(c);
+  if(guestName)return {issuer:req.kiosk.adminId,borrower:null,guestName};
+  const id=integer(req.body.borrower_id);
+  const [[recipient]]=await c.query("SELECT id FROM users WHERE id=? AND active=1 AND role IN ('colaborador','encargado') FOR SHARE",[id]);
+  if(!recipient)throw invalid('Selecciona un colaborador activo.');
+  return {issuer:recipient.id,borrower:recipient.id,guestName};
+ }
+ const worker=req.user;
+ await requireOperator(c,worker,req.body.employee_barcode);
+ let borrower=guestName?null:worker.id;
+ if(worker.role==='administrador'&&req.body.borrower_id!=null){
+  borrower=integer(req.body.borrower_id);
+  const [[recipient]]=await c.query('SELECT id FROM users WHERE id=? AND active=1 FOR SHARE',[borrower]);
+  if(!recipient)throw invalid('El prestatario debe ser un usuario activo.');
+ }
+ return {issuer:worker.id,borrower,guestName};
+}
+
 async function createLoan(req,res){
  const assetId=integer(req.body.asset_id);
  const code=typeof req.body.asset_barcode==='string'?req.body.asset_barcode.trim():'';
  const requestId=String(req.body.request_id||'');
  const due=req.body.due_at==null||req.body.due_at===''?null:new Date(req.body.due_at);
- const guestRequested=req.body.guest_name!=null;
- if(guestRequested&&!req.kiosk&&req.user.role!=='administrador')throw invalid('Solo el administrador puede registrar un préstamo puntual.',403);
- const guestName=guestRequested?optionalText(req.body.guest_name,160,'Nombre del prestatario'):null;
- if(guestRequested&&(!guestName||req.body.borrower_id!=null))throw invalid('Escribe el nombre del prestatario puntual o elige un usuario de la lista.');
+ const guestName=loanGuest(req);
 
  if((!assetId&&!code)||code.length>70||!UUID_PATTERN.test(requestId)||due&&(!Number.isFinite(+due)||due<=new Date()))return bad(res,'Código, solicitud o vencimiento inválido.');
  const id=await transaction(pool,async c=>{
-  let worker=req.user;
-  if(req.kiosk){
-   await requireKioskMode(c);
-   if(guestName)worker={id:req.kiosk.adminId};
-   else{
-    const id=integer(req.body.borrower_id);
-    const [[recipient]]=await c.query("SELECT id FROM users WHERE id=? AND active=1 AND role IN ('colaborador','encargado') FOR SHARE",[id]);
-    if(!recipient)throw invalid('Selecciona un colaborador activo.');
-    worker=recipient;
-   }
-  }else await requireOperator(c,worker,req.body.employee_barcode);
+  const {issuer,borrower}=await loanIdentity(c,req,guestName);
   const [[tool]]=await c.query(`SELECT ta.id,ta.asset_status,p.module_id,p.active,p.kind,i.stock_units,i.last_counted_at,(wps.product_id IS NOT NULL) provisional_stock
    FROM tool_assets ta JOIN products p ON p.id=ta.product_id LEFT JOIN inventory i ON i.product_id=p.id
    LEFT JOIN workshop_provisional_stock wps ON wps.product_id=p.id
@@ -401,17 +426,11 @@ async function createLoan(req,res){
   if(open)throw invalid('La herramienta ya tiene un préstamo abierto.',409);
   const [[prior]]=await c.query('SELECT id FROM loans WHERE asset_id=? AND (notes=? OR notes LIKE ?)',[tool.id,'Solicitud '+requestId,'Solicitud '+requestId+' · %']);
   if(prior)throw invalid('Este préstamo ya fue registrado.',409);
-  let borrower=guestName?null:worker.id;
-  if(!req.kiosk&&worker.role==='administrador'&&req.body.borrower_id!=null){
-   borrower=integer(req.body.borrower_id);
-   const [[recipient]]=await c.query('SELECT id FROM users WHERE id=? AND active=1 FOR SHARE',[borrower]);
-   if(!recipient)throw invalid('El prestatario debe ser un usuario activo.');
-  }
   await c.query("UPDATE tool_assets SET asset_status='prestada' WHERE id=?",[tool.id]);
   const notes=String(req.body.notes||'').trim().slice(0,255);
   const [insert]=await c.query('INSERT INTO loans(asset_id,borrower_id,loaned_by,due_at,notes,guest_name) VALUES(?,?,?,?,?,?)',
-   [tool.id,borrower,worker.id,due,'Solicitud '+requestId+(notes?' · '+notes:''),guestName]);
-  await audit(c,worker.id,'prestamo','loans',insert.insertId,{asset:tool.id,borrower,guest_name:guestName,due,notes,station_id:req.kiosk?.id});
+   [tool.id,borrower,issuer,due,'Solicitud '+requestId+(notes?' · '+notes:''),guestName]);
+  await audit(c,issuer,'prestamo','loans',insert.insertId,{asset:tool.id,borrower,guest_name:guestName,due,notes,station_id:req.kiosk?.id});
   return insert.insertId;
  });
  res.json({ok:true,id});
@@ -453,6 +472,50 @@ app.post('/api/kiosk/loans/:id/return',kioskLimit,safe(async(req,res)=>{
 }));
 app.post('/api/loans/return-by-code',auth,safe(returnLoan));
 app.post('/api/loans/:id/return',auth,safe(returnLoan));
+
+function materialArea(value){
+ if(value!=='taller'&&value!=='valvulas')throw invalid('Selecciona un área de inventario.');
+ return value;
+}
+app.get('/api/unregistered-loans',auth,safe(async(req,res)=>{
+ const area=materialArea(req.query.area);
+ res.json(await listUnregisteredLoans(pool,{area,borrower:req.user.role==='administrador'?null:req.user.id}));
+}));
+app.get('/api/admin/unregistered-loans/report',auth,admin,safe(async(req,res)=>{
+ res.json(await materialReport(pool,materialArea(req.query.area)));
+}));
+
+async function createUnregisteredLoan(req,res){
+ const area=req.kiosk?'taller':materialArea(req.body.area);
+ const material=materialDetails(req.body);
+ const guestName=loanGuest(req);
+ const requestId=String(req.body.request_id||'');
+ const due=!req.kiosk&&req.body.due_at?new Date(req.body.due_at):null;
+ if(!UUID_PATTERN.test(requestId)||due&&(!Number.isFinite(+due)||due<=new Date()))throw invalid('Solicitud o vencimiento inválido.');
+ const id=await transaction(pool,async db=>{
+  const identity=await loanIdentity(db,req,guestName);
+  return saveMaterialLoan(db,{area,material,identity,due,requestId,station:req.kiosk?.id});
+ });
+ res.status(201).json({id});
+}
+
+async function returnUnregisteredLoan(req,res){
+ const id=integer(req.params.id);
+ if(!id)throw invalid('Selecciona un préstamo válido.');
+ const area=req.kiosk?'taller':materialArea(req.body.area);
+ const condition=req.kiosk?'Devuelta en Solo pantalla':optionalText(req.body.condition,255,'Condición')||'Correcta';
+ await transaction(pool,async db=>{
+  if(req.kiosk)await requireKioskMode(db);
+  else await requireOperator(db,req.user,req.body.employee_barcode);
+  await receiveMaterialLoan(db,{id,area,user:req.user,station:req.kiosk?.id,condition});
+ });
+ res.json({ok:true,id});
+}
+app.post('/api/unregistered-loans',auth,safe(createUnregisteredLoan));
+app.post('/api/unregistered-loans/:id/return',auth,safe(returnUnregisteredLoan));
+app.post('/api/kiosk/unregistered-loans',kioskLimit,safe(createUnregisteredLoan));
+app.post('/api/kiosk/unregistered-loans/:id/return',kioskLimit,safe(returnUnregisteredLoan));
+
 app.get('/api/export',auth,admin,safe(async(req,res)=>{const wb=new ExcelJS.Workbook();wb.creator='Inventario Cuarto de Valvulas';const sheet=(name,headers,rows)=>{const s=wb.addWorksheet(name);s.columns=headers.map(([header,key,width])=>({header,key,width}));s.getRow(1).font={bold:true,color:{argb:'FFFFFFFF'}};s.getRow(1).fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF183A53'}};for(const row of rows)s.addRow(row);s.autoFilter={from:'A1',to:s.getRow(1).getCell(headers.length).address};s.views=[{state:'frozen',ySplit:1}];return s};
  const area=req.query.area;
  if(area){
